@@ -1,0 +1,8 @@
+version:   2
+
+sources :
+  - name : coingecko
+    schema : dbo
+    tables:
+      - name : Tb_coingecko_markets
+        description : "Tabela com dados sobre as criptomoedas, contendo seus valores,quantidade e variacao"
