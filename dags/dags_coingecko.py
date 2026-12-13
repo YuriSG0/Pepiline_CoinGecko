@@ -1,5 +1,6 @@
 from airflow.decorators import task,dag
 from airflow.utils.task_group import TaskGroup
+from airflow.operators.bash import BashOperator
 from airflow.hooks.base import BaseHook
 from airflow.utils.trigger_rule import TriggerRule
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
@@ -7,6 +8,7 @@ from datetime import datetime
 import requests
 import pandas as pd
 from typing import Dict,Any,List
+import logging
 
 @dag(dag_id='dag_coingecko',schedule=None,catchup=False,start_date= datetime(2026,12,12))
 
@@ -31,23 +33,28 @@ def dag_coingecko():
             data = response.json()
 
             return data
+        
+        data_coingecko = read_data_coingecko()
 
     with TaskGroup('Treatment-Data-Coingecko') as transformation_data:
-        @task(trigger_rule=TriggerRule.ONE_SUCESS)
+        @task(trigger_rule=TriggerRule.ONE_SUCCESS)
 
         def drop_column(response_coingecko:Dict[str,Any]):
 
             df = pd.json_normalize(response_coingecko)
             
             df.drop(columns=[
-                'image','roi','last_updated','id','fully_diluted_valuation'
+                'image','roi','last_updated','id','fully_diluted_valuation',
                  "market_cap_change_24h","market_cap_change_percentage_24h",
                  "total_supply","max_supply","ath_change_percentage",
                  "ath_date","atl_change_percentage","atl_date",
                  "price_change_percentage_24h_in_currency",
                  "roi.times","roi.currency","roi.percentage",],inplace=True)
             
+            df = df.astype('object').where(pd.notnull(df),None)
             return df.to_dict(orient='records')
+
+        data_drop = drop_column(data_coingecko)
         
         @task
         def rename_columns(response_coingecko:Dict[str,Any]):
@@ -72,7 +79,10 @@ def dag_coingecko():
                    'price_change_percentage_7d_in_currency' : 'VariacaoPercentualUltimaSemana'
             },inplace=True)
 
+            df = df.astype('object').where(pd.notnull(df),None)
             return df.to_dict(orient='records')
+        
+        data_rename = rename_columns(data_drop)
 
         @task
         def adequadacao_quantidade(response_coingecko:Dict[str,Any]):
@@ -81,13 +91,22 @@ def dag_coingecko():
 
             df['QuantidadeMoedasCirculando'] = df['QuantidadeMoedasCirculando'].round(0)
 
+            df = df.astype('object').where(pd.notnull(df),None)
             return df.to_dict(orient='records')
-        
 
+        data_adequadacao = adequadacao_quantidade(data_rename)
 
+    with TaskGroup('Pre-Load-Data') as pre_load_data:
 
-        read_data_coingecko()
+        verificar_tabela_existencia = BashOperator(
+            task_id = 'verificar-existencia-tabela-Tb_Coingecko_Markets',
+            bash_command = 'dbt run-operation verificar_tabela',
+            cwd = '/opt/airflow/projeto_coingecko'
+        )
+           
+        verificar_tabela_existencia 
 
+    extract_coingecko >> transformation_data >> pre_load_data
 
 
 dag_coingecko()
