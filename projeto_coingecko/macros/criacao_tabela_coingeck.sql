@@ -1,7 +1,7 @@
 {% macro criacao_tabela_coingecko() %}
 
     {% set sql %}
-        CREATE TABLE dbo.Tb_coingecko_markets (
+        CREATE TABLE dbo.Tb_Coingecko_Markets (
             Sigla                            NVARCHAR(50)    NOT NULL,
             Nome                             NVARCHAR(150)   NOT NULL,
             PrecoUnitario                    DECIMAL(28, 10) NULL,
