@@ -4,6 +4,8 @@ from airflow.operators.bash import BashOperator
 from airflow.hooks.base import BaseHook
 from airflow.utils.trigger_rule import TriggerRule
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
+from sqlalchemy import create_engine
+import urlib
 from datetime import datetime
 import requests
 import pandas as pd
@@ -11,6 +13,7 @@ from typing import Dict,Any,List
 import logging
 
 @dag(dag_id='dag_coingecko',schedule=None,catchup=False,start_date= datetime(2026,12,12))
+
 
 def dag_coingecko():
     with TaskGroup('Extract-Data-Coingecko') as extract_coingecko:
@@ -98,15 +101,35 @@ def dag_coingecko():
 
     with TaskGroup('Pre-Load-Data') as pre_load_data:
 
+        
         verificar_tabela_existencia = BashOperator(
             task_id = 'verificar-existencia-tabela-Tb_Coingecko_Markets',
-            bash_command = 'dbt run-operation verificar_tabela',
+            bash_command = 'dbt run-operation valida_tabela',
             cwd = '/opt/airflow/projeto_coingecko'
         )
-           
+   
         verificar_tabela_existencia 
 
-    extract_coingecko >> transformation_data >> pre_load_data
+    with TaskGroup('Load-Data') as load_data:
+        @task(trigger_rule=TriggerRule.ONE_SUCCESS)
+        def load_data_coingecko_csv(data_coingecko:Dict[str,any]):
+
+            df = pd.json_normalize(data_coingecko)
+            df.to_csv('/opt/airflow/projeto_coingecko/seeds/coingecko_data.csv',index=False)
+        
+        load_data_coingecko_csv(data_adequadacao)
+
+        load_data_coingecko_db = BashOperator(
+            task_id = 'load_data_coingecko_database',
+            bash_command = 'dbt seed --select coingecko_data',
+            cwd = '/opt/airflow/projeto_coingecko'
+        )            
+
+        load_data_coingecko_csv >> load_data_coingecko_db
+            
+
+    extract_coingecko >> transformation_data >> load_data
+    pre_load_data >> load_data
 
 
 dag_coingecko()
