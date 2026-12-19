@@ -4,13 +4,13 @@ from airflow.operators.bash import BashOperator
 from airflow.hooks.base import BaseHook
 from airflow.utils.trigger_rule import TriggerRule
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
-from sqlalchemy import create_engine
-import urlib
 from datetime import datetime
 import requests
 import pandas as pd
-from typing import Dict,Any,List
-import logging
+from typing import Dict,Any
+from pathlib import Path
+import urlib
+from sqlalchemy import create_engine
 
 @dag(dag_id='dag_coingecko',schedule=None,catchup=False,start_date= datetime(2026,12,12))
 
@@ -97,11 +97,14 @@ def dag_coingecko():
             df = df.astype('object').where(pd.notnull(df),None)
             return df.to_dict(orient='records')
 
+      
+
         data_adequadacao = adequadacao_quantidade(data_rename)
+      
+        
 
     with TaskGroup('Pre-Load-Data') as pre_load_data:
 
-        
         verificar_tabela_existencia = BashOperator(
             task_id = 'verificar-existencia-tabela-Tb_Coingecko_Markets',
             bash_command = 'dbt run-operation valida_tabela',
@@ -110,23 +113,44 @@ def dag_coingecko():
    
         verificar_tabela_existencia 
 
+        @task
+        def criacao_engine() -> str:
+                    conn_coingecko = BaseHook.get_connection('db-finacial-coingecko')
+                    extras_coingecko = conn_coingecko.extras_dejson
+        
+                    driver = extras_coingecko.get('driver','ODBC Driver 18 for SQL Server')
+                    trust_cert = extras_coingecko.get('TrustServerCertificate','yes')
+        
+                    conn_dbc = (
+                        f"DRIVER={{{driver}}};"
+                        f"SERVER={conn_coingecko.host};"
+                        f"DATABASE={conn_coingecko.schema};"
+                        f"UID={conn_coingecko.login};"
+                        f"PWD={conn_coingecko.password};"
+                        f"TrustServerCertificate={trust_cert};"
+                    )
+        
+                    params = urlib.parse.quote_plus(conn_dbc)
+                    return create_engine('mssql+pyodbc:///?odbc_connect={params}',fast_executemany=True)
+
+        verificar_tabela_existencia
+        engine_coingecko = criacao_engine()
+
     with TaskGroup('Load-Data') as load_data:
         @task(trigger_rule=TriggerRule.ONE_SUCCESS)
-        def load_data_coingecko_csv(data_coingecko:Dict[str,any]):
-
-            df = pd.json_normalize(data_coingecko)
-            df.to_csv('/opt/airflow/projeto_coingecko/seeds/coingecko_data.csv',index=False)
-        
-        load_data_coingecko_csv(data_adequadacao)
-
-        load_data_coingecko_db = BashOperator(
-            task_id = 'load_data_coingecko_database',
-            bash_command = 'dbt seed --select coingecko_data',
-            cwd = '/opt/airflow/projeto_coingecko'
-        )            
-
-        load_data_coingecko_csv >> load_data_coingecko_db
+        def load_data_coingecko(data_coingecko:Dict[str,any],engine:engine_coingecko):
             
+            df = pd.json_normalize(data_coingecko)
+            df.astype('object').where(pd.notnull(df),None)
+            df.to_sql(
+                'Tb_Coingecko_Markets',
+                conn = engine,
+                schema = 'dbo',
+                if_exists = 'replace',
+                index=False
+            )
+            
+        load_data_coingecko
 
     extract_coingecko >> transformation_data >> load_data
     pre_load_data >> load_data
