@@ -1,5 +1,4 @@
-{% test quantidade_negativa %}
+SELECT * 
+FROM {{source('coingecko', 'Tb_coingecko_markets')}} 
+WHERE QuantidadeMoedasCirculando < 0
 
-    SELECT * FROM {{model}} WHERE QuantidadeMoedasCirculando < 0
-
-{% endtest %}
