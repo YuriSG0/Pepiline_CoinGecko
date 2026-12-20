@@ -150,9 +150,33 @@ def dag_coingecko():
             
         load_data_coingecko(data_adequadacao)
 
-    extract_coingecko >> transformation_data >> load_data
-    pre_load_data >> load_data
+    
 
+    with TaskGroup('Test-Data-Coingecko') as test_data:
+        
+        verificacao_nome_null = BashOperator(
+            task_id = 'valida-nome-null',
+            bash_command = "dbt test --select name_null",
+            cwd = '/opt/airflow/projeto_coingecko'
+        )
+
+        verificacao_posicao_rank_null = BashOperator(
+            task_id = 'valida-posicao-rank_null',
+            bash_command = 'dbt test --select posicaorankink_null',
+            cwd = '/opt/airflow/projeto_coingecko'
+        )
+
+        verificacao_quantidade_negativa = BashOperator(
+            task_id = 'valida_quantidade_negativa',
+            bash_command = 'dbt test --select quantidade_negativa',
+            cwd = '/opt/airflow/projeto_coingecko'
+        )
+
+        verificacao_nome_null >> verificacao_posicao_rank_null >> verificacao_quantidade_negativa
+
+
+    extract_coingecko >> transformation_data >> load_data
+    pre_load_data >> load_data >> test_data  
 
 dag_coingecko()
 
